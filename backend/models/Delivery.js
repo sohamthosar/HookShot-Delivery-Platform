@@ -1,4 +1,3 @@
-
 const mongoose = require('mongoose');
 
 const deliverySchema = new mongoose.Schema(
@@ -24,47 +23,38 @@ const deliverySchema = new mongoose.Schema(
       index: true,
     },
 
-    event: {
-      type: String,
-      required: true,
-    },
-
+    // Task 4 exact status enum: pending | succeeded | retrying | dead
     status: {
       type: String,
-      enum: ['pending', 'success', 'failed'],
+      enum: ['pending', 'succeeded', 'retrying', 'dead'],
       default: 'pending',
       required: true,
+      index: true,
     },
 
-    httpStatus: {
+    // Total HTTP attempts made so far (starts at 0 when pending)
+    attemptCount: {
       type: Number,
-      default: null,
+      default: 0,
+      min: 0,
     },
 
-    responseTimeMs: {
-      type: Number,
-      default: null,
-    },
-
-    requestPayload: {
-      type: mongoose.Schema.Types.Mixed,
-      default: null,
-    },
-
-    responseBody: {
-      type: String,
-      default: null,
-    },
-
-    errorMessage: {
-      type: String,
-      default: null,
-    },
-
-    attempt: {
+    // Generation sequence (increments when a user triggers manual redelivery)
+    sequence: {
       type: Number,
       default: 1,
       min: 1,
+    },
+
+    redeliveredFrom: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Delivery',
+      default: null,
+    },
+
+    redeliveryKey: {
+      type: String,
+      default: null,
     },
 
     deliveredAt: {
@@ -73,10 +63,19 @@ const deliverySchema = new mongoose.Schema(
     },
   },
   {
-    timestamps: true,
+    timestamps: true, // provides createdAt and updatedAt
   }
 );
 
 deliverySchema.index({ userId: 1, createdAt: -1 });
+deliverySchema.index(
+  { userId: 1, redeliveryKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      redeliveryKey: { $type: 'string' },
+    },
+  }
+);
 
 module.exports = mongoose.model('Delivery', deliverySchema);

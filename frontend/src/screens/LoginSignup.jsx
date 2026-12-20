@@ -14,13 +14,57 @@
 // }
 
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
 export default function LoginSignup() {
   const { login, signup } = useAuth();
   const navigate = useNavigate();
+
+    const [pendingVerifyEmail, setPendingVerifyEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
+
+  async function handleVerifyEmail(e) {
+    e.preventDefault();
+    if (!pendingVerifyEmail || !verificationCode.trim()) {
+      showAuthAlert("Please enter the 6-digit verification code.", false);
+      return;
+    }
+
+    try {
+      setVerifying(true);
+      const response = await fetch("http://localhost:3000/api/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: pendingVerifyEmail,
+          code: verificationCode.trim(),
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || data.message || "Verification failed");
+      }
+
+      const verifiedEmail = pendingVerifyEmail;
+      setPendingVerifyEmail("");
+      setVerificationCode("");
+      if (window.switchAuthTab) window.switchAuthTab("signin");
+
+      const signInEmailInput = document.getElementById("signin-email");
+      if (signInEmailInput) signInEmailInput.value = verifiedEmail;
+
+      showAuthAlert("Email verified successfully! Please sign in.", true);
+    } catch (error) {
+      showAuthAlert(error.message || "Invalid or expired code.", false);
+    } finally {
+      setVerifying(false);
+    }
+  }
+
 
   const handleSignIn = async (e) => {
     e.preventDefault();
@@ -109,7 +153,12 @@ export default function LoginSignup() {
 
         const data = await signup(name, email, password);
 
-        showAuthAlert("Account Created Succesfully!", true);
+        setPendingVerifyEmail(email.trim());
+        showAuthAlert(
+          "Account created! Check your backend terminal for the Ethereal email link and enter the 6-digit code below.",
+          true
+        );
+
     }
     catch(error){
       console.log("Signup error : ", error);
@@ -118,7 +167,7 @@ export default function LoginSignup() {
     }
     finally{
       btn.disabled = false;
-  
+
       btn.innerHTML =
         '<span>Create Account &amp; Cluster</span>' +
         '<span class="material-symbols-outlined text-base">rocket_launch</span>';
@@ -394,7 +443,7 @@ export default function LoginSignup() {
                 }
               >
                 {/* Logo */}
-                <div
+                {/* <div
                   className={
                     "relative w-12 h-12 mb-space-md flex items-center justify-center rounded-lg bg-surface-container-high shadow-md"
                   }
@@ -404,7 +453,7 @@ export default function LoginSignup() {
                     className="w-8 h-8 object-contain"
                     src="https://lh3.googleusercontent.com/aida/AEtjO1W8n4HhRyIDGyiUYrS6IYBX3yC0_OZIRCObmT6M6wqmsbMzwJzbM3ka-KngNYw85fV3TFDicfcDg1jFbgMloV1NyNXqR5V0COpmFPT2_q9IFZcIiWNTn9Ii9C3y-a8J_VqmeZdxbxXkNdKhwFltgFK-Na9pjm4NObZud_VrB14wRKE_KhIEirynT0pbPAwwQ9FqVUmemRzBJ5KvBYR0E3Joo8W4q40XeGRIeYL5FIfg6naZEpN8av8-gWfp"
                   />
-                </div>
+                </div> */}
 
                 {/* Region */}
                 <div
@@ -744,6 +793,33 @@ export default function LoginSignup() {
                 </form>
               </div>
 
+                            {pendingVerifyEmail && (
+                <form
+                  className="mx-space-xl mb-space-md p-4 rounded-lg bg-surface-container flex flex-col gap-3"
+                  onSubmit={handleVerifyEmail}
+                >
+                  <p className="font-label-sm text-label-sm text-on-surface">
+                    Verify <strong>{pendingVerifyEmail}</strong>
+                  </p>
+                  <input
+                    className="w-full bg-surface-container-low text-on-surface font-code-md text-code-md tracking-widest px-3 py-2 rounded-lg outline-none"
+                    maxLength={6}
+                    onChange={(e) => setVerificationCode(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    type="text"
+                    value={verificationCode}
+                  />
+                  <button
+                    className="w-full py-2 px-4 bg-primary text-on-primary font-label-md rounded-lg disabled:opacity-50"
+                    disabled={verifying}
+                    type="submit"
+                  >
+                    {verifying ? "Verifying..." : "Verify Email"}
+                  </button>
+                </form>
+              )}
+
+
               {/* Alert */}
               <div
                 className="hidden mx-space-xl mb-space-md p-2.5 rounded-lg bg-surface-container flex items-center gap-2 transition-all"
@@ -848,3 +924,771 @@ export default function LoginSignup() {
     </div>
   );
 }
+
+// import React, { useEffect, useState } from "react";
+// import { useAuth } from "../context/AuthContext";
+// import { useNavigate } from "react-router-dom";
+
+// export default function LoginSignup() {
+//   const { login, signup } = useAuth();
+//   const navigate = useNavigate();
+
+//   const [pendingVerifyEmail, setPendingVerifyEmail] = useState("");
+//   const [verificationCode, setVerificationCode] = useState("");
+//   const [verifying, setVerifying] = useState(false);
+
+//   const showAuthAlert = (message, isSuccess = true) => {
+//     const alertBox = document.getElementById("auth-alert");
+//     const alertMsg = document.getElementById("auth-alert-msg");
+//     const alertIcon = document.getElementById("auth-alert-icon");
+
+//     if (!alertBox || !alertMsg || !alertIcon) return;
+
+//     alertMsg.innerText = message;
+
+//     if (isSuccess) {
+//       alertIcon.innerText = "check_circle";
+//       alertIcon.className = "material-symbols-outlined text-base text-primary";
+//     } else {
+//       alertIcon.innerText = "warning";
+//       alertIcon.className = "material-symbols-outlined text-base text-error";
+//     }
+
+//     alertBox.classList.remove("hidden");
+//   };
+
+//   const handleSignIn = async (e) => {
+//     e.preventDefault();
+
+//     const email = document.getElementById("signin-email").value;
+//     const password = document.getElementById("signin-password").value;
+
+//     if (!email || !password) {
+//       showAuthAlert("Please enter both email and password.", false);
+//       return;
+//     }
+
+//     const btn = document.getElementById("btn-signin-submit");
+
+//     try {
+//       btn.disabled = true;
+//       btn.innerHTML = "Connecting...";
+
+//       showAuthAlert("Authenticating...", true);
+
+//       const data = await login(email, password);
+//       navigate("/endpoints");
+
+//       console.log("Login response:", data);
+//       showAuthAlert("Login successful!", true);
+//     } catch (error) {
+//       console.error("Login error:", error);
+//       showAuthAlert(error.message || "Login failed.", false);
+//     } finally {
+//       btn.disabled = false;
+//       btn.innerHTML =
+//         '<span>Sign In to Workspace</span>' +
+//         '<span class="material-symbols-outlined text-base">arrow_forward</span>';
+//     }
+//   };
+
+//   async function handleSignUp(e) {
+//     e.preventDefault();
+
+//     const name = document.getElementById("signup-name").value;
+//     const email = document.getElementById("signup-email").value;
+//     const password = document.getElementById("signup-password").value;
+
+//     if (!name || !email || !password) {
+//       showAuthAlert("Please fill in all required fields.", false);
+//       return;
+//     }
+
+//     const btn = document.getElementById("btn-signup-submit");
+
+//     try {
+//       btn.disabled = true;
+//       btn.innerHTML =
+//         '<span class="inline-block w-4 h-4 border-2 border-on-primary border-t-transparent rounded-full animate-spin"></span>' +
+//         "<span>Spinning Cluster...</span>";
+
+//       showAuthAlert("Creating Your Account...", true);
+
+//       await signup(name, email, password);
+
+//       // Switch to 6-digit email verification step
+//       setPendingVerifyEmail(email.trim());
+//       setVerificationCode("");
+//       showAuthAlert(
+//         "Account created! Check your email (or terminal Ethereal link) for your 6-digit verification code.",
+//         true
+//       );
+//     } catch (error) {
+//       console.log("Signup error : ", error);
+//       showAuthAlert(error.message || "Signup failed", false);
+//     } finally {
+//       btn.disabled = false;
+//       btn.innerHTML =
+//         "<span>Create Account &amp; Cluster</span>" +
+//         '<span class="material-symbols-outlined text-base">rocket_launch</span>';
+//     }
+//   }
+
+//   async function handleVerifyEmail(e) {
+//     e.preventDefault();
+
+//     if (!pendingVerifyEmail || !verificationCode.trim()) {
+//       showAuthAlert("Please enter the 6-digit verification code.", false);
+//       return;
+//     }
+
+//     try {
+//       setVerifying(true);
+//       const response = await fetch("http://localhost:3000/api/auth/verify-email", {
+//         method: "POST",
+//         headers: { "Content-Type": "application/json" },
+//         body: JSON.stringify({
+//           email: pendingVerifyEmail,
+//           code: verificationCode.trim(),
+//         }),
+//       });
+
+//       const data = await response.json();
+
+//       if (!response.ok) {
+//         throw new Error(data.error || data.message || "Verification failed");
+//       }
+
+//       // Reset verification state and switch to Sign In tab
+//       const verifiedEmail = pendingVerifyEmail;
+//       setPendingVerifyEmail("");
+//       setVerificationCode("");
+
+//       if (window.switchAuthTab) {
+//         window.switchAuthTab("signin");
+//       }
+
+//       const signInEmailInput = document.getElementById("signin-email");
+//       if (signInEmailInput) {
+//         signInEmailInput.value = verifiedEmail;
+//       }
+
+//       showAuthAlert("Email verified successfully! Please sign in.", true);
+//     } catch (error) {
+//       showAuthAlert(error.message || "Invalid or expired code.", false);
+//     } finally {
+//       setVerifying(false);
+//     }
+//   }
+
+//   useEffect(() => {
+//     const script = document.createElement("script");
+
+//     script.text = `
+//         function switchAuthTab(target) {
+//             const heading = document.getElementById("auth-heading");
+//             const subheading = document.getElementById("auth-subheading");
+//             const signinSec = document.getElementById("signin-section");
+//             const signupSec = document.getElementById("signup-section");
+//             const tabSignin = document.getElementById("tab-signin");
+//             const tabSignup = document.getElementById("tab-signup");
+
+//             dismissAlert();
+
+//             if (target === "signup") {
+//                 if (heading) heading.innerText = "Create your account";
+//                 if (subheading) subheading.innerText =
+//                     "Spin up an enterprise event gateway in seconds.";
+
+//                 if (signinSec) signinSec.classList.add("hidden");
+//                 if (signupSec) signupSec.classList.remove("hidden");
+
+//                 if (tabSignup) tabSignup.className =
+//                     "flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 bg-surface-container-lowest text-on-surface shadow-sm";
+
+//                 if (tabSignin) tabSignin.className =
+//                     "flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 text-on-surface-variant hover:text-on-surface";
+//             } else {
+//                 if (heading) heading.innerText = "Welcome back";
+//                 if (subheading) subheading.innerText =
+//                     "Sign in to your Hookdeck workspace.";
+
+//                 if (signupSec) signupSec.classList.add("hidden");
+//                 if (signinSec) signinSec.classList.remove("hidden");
+
+//                 if (tabSignin) tabSignin.className =
+//                     "flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 bg-surface-container-lowest text-on-surface shadow-sm";
+
+//                 if (tabSignup) tabSignup.className =
+//                     "flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 text-on-surface-variant hover:text-on-surface";
+//             }
+//         }
+
+//         function togglePasswordVisibility(fieldId, btn) {
+//             const field = document.getElementById(fieldId);
+//             const icon = btn.querySelector(".material-symbols-outlined");
+
+//             if (field.type === "password") {
+//                 field.type = "text";
+//                 icon.innerText = "visibility_off";
+//             } else {
+//                 field.type = "password";
+//                 icon.innerText = "visibility";
+//             }
+//         }
+
+//         function validateSignInEmail(val) {
+//             const emailErr = document.getElementById("signin-email-error");
+//             const emailStatus = document.getElementById("signin-email-status");
+//             const isValid = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(val);
+
+//             if (!val) {
+//                 emailErr.classList.add("hidden");
+//                 emailStatus.classList.add("hidden");
+//                 return;
+//             }
+
+//             if (isValid) {
+//                 emailErr.classList.add("hidden");
+//                 emailStatus.classList.remove("hidden");
+//             } else {
+//                 emailErr.classList.remove("hidden");
+//                 emailStatus.classList.add("hidden");
+//             }
+//         }
+
+//         function validateSignUpEmail(val) {}
+
+//         function checkPasswordStrength(val) {
+//             const label = document.getElementById("strength-label");
+//             if (!val) {
+//                 label.innerText = "Min 8 chars";
+//                 label.className = "font-code-sm text-code-sm text-outline";
+//                 return;
+//             }
+//             let score = 0;
+//             if (val.length >= 8) score++;
+//             if (/[A-Z]/.test(val)) score++;
+//             if (/[0-9]/.test(val)) score++;
+//             if (/[^A-Za-z0-9]/.test(val)) score++;
+
+//             if (score <= 1) {
+//                 label.innerText = "Weak";
+//                 label.className = "font-code-sm text-code-sm text-error";
+//             } else if (score === 2) {
+//                 label.innerText = "Moderate";
+//                 label.className = "font-code-sm text-code-sm text-secondary";
+//             } else if (score === 3) {
+//                 label.innerText = "Good";
+//                 label.className = "font-code-sm text-code-sm text-primary";
+//             } else {
+//                 label.innerText = "Strong";
+//                 label.className = "font-code-sm text-code-sm text-primary";
+//             }
+//         }
+
+//         function dismissAlert() {
+//             const alertBox = document.getElementById("auth-alert");
+//             if (alertBox) {
+//                 alertBox.classList.add("hidden");
+//             }
+//         }
+
+        
+//         function triggerForgotPasswordToast() {
+//             const alertBox = document.getElementById("auth-alert");
+//             const alertMsg = document.getElementById("auth-alert-msg");
+//             const alertIcon = document.getElementById("auth-alert-icon");
+// if (alertBox && alertMsg && alertIcon) {
+// alertMsg.innerText = "Self-service password recovery token sent to authorized contacts.";
+// alertIcon.innerText = "check_circle";
+// alertIcon.className = "material-symbols-outlined text-base text-primary";
+// alertBox.classList.remove("hidden");
+// }
+// };`
+// document.body.appendChild(script);
+// return () => script.remove();
+// }, []);
+
+//     return (
+//       <div className="source-screen">
+//         <main className="min-h-screen w-full flex items-center justify-center p-space-lg">
+//           <div className="flex flex-col w-full items-center justify-center py-space-xl px-space-md">
+//             <div className="relative w-full max-w-md flex flex-col items-center">
+//               {/* Background glow */}
+//               <div className="absolute -top-12 -inset-x-8 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none -z-10"></div>
+
+//               {/* Main Card */}
+//               <div className="w-full bg-surface-container-lowest rounded-xl shadow-xl overflow-hidden relative">
+//                 <div className="w-full h-px bg-gradient-to-r from-transparent via-primary/40 to-transparent"></div>
+
+//                 {/* Header */}
+//                 <div className="pt-space-xl pb-space-md px-space-xl flex flex-col items-center text-center">
+//                   <div className="relative w-12 h-12 mb-space-md flex items-center justify-center rounded-lg bg-surface-container-high shadow-md">
+//                     <img
+//                       alt="Hookdeck Monogram Logo"
+//                       className="w-8 h-8 object-contain"
+//                       src="https://googleusercontent.com"
+//                     />
+//                   </div>
+
+//                   <div className="inline-flex items-center gap-space-xs px-2 py-0.5 mb-space-sm bg-surface-container rounded-full">
+//                     <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+//                     <span className="font-code-sm text-code-sm text-on-surface-variant uppercase tracking-wider">
+//                       Broker Region: us-east-1 (Live)
+//                     </span>
+//                   </div>
+
+//                   <h1
+//                     className="font-headline-lg text-headline-lg text-on-surface"
+//                     id="auth-heading"
+//                   >
+//                     {pendingVerifyEmail ? "Verify your email" : "Welcome back"}
+//                   </h1>
+
+//                   <p
+//                     className="font-body-sm text-body-sm text-on-surface-variant mt-1"
+//                     id="auth-subheading"
+//                   >
+//                     {pendingVerifyEmail ? "Enter the 6-digit code sent to ${pendingVerifyEmail}" : "Sign in to your Hookdeck workspace."}
+//                   </p>
+//                 </div>
+
+//                 {/* Email Verification Form (Shown right after Signup) */}
+//                 {pendingVerifyEmail ? (
+//                   <div className="px-space-xl pb-space-xl flex flex-col gap-space-md">
+//                     <form
+//                       className="flex flex-col gap-space-md"
+//                       onSubmit={handleVerifyEmail}
+//                     >
+//                       <div className="flex flex-col gap-1.5">
+//                         <label
+//                           className="font-label-sm text-label-sm text-on-surface-variant"
+//                           htmlFor="verify-code"
+//                         >
+//                           6-Digit Verification Code
+//                         </label>
+
+//                         <div className="relative flex items-center">
+//                           <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                             pin
+//                           </span>
+
+//                           <input
+//                             className="w-full bg-surface-container-low text-on-surface font-code-md text-code-md tracking-widest pl-9 pr-3 py-2 rounded-lg placeholder-outline focus:bg-surface-container outline-none transition-colors"
+//                             id="verify-code"
+//                             maxLength={6}
+//                             onChange={(e) => setVerificationCode(e.target.value)}
+//                             placeholder="123456"
+//                             type="text"
+//                             value={verificationCode}
+//                           />
+//                         </div>
+//                       </div>
+
+//                       <button
+//                         className="mt-2 w-full py-2.5 px-4 bg-primary text-on-primary font-headline-sm text-headline-sm rounded-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm font-medium disabled:opacity-50"
+//                         disabled={verifying}
+//                         type="submit"
+//                       >
+//                         <span>{verifying ? "Verifying..." : "Verify Email"}</span>
+//                         <span className="material-symbols-outlined text-base">
+//                           verified
+//                         </span>
+//                       </button>
+
+//                       <button
+//                         className="text-center font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface underline"
+//                         onClick={() => {
+//                           setPendingVerifyEmail("");
+//                           if (window.switchAuthTab) window.switchAuthTab("signin");
+//                         }}
+//                         type="button"
+//                       >
+//                         Skip for now &amp; go to Sign In
+//                       </button>
+//                     </form>
+//                   </div>
+//                 ) : (
+//                   <>
+//                     {/* Auth Tabs */}
+//                     <div className="px-space-xl pb-space-md">
+//                       <div className="grid grid-cols-2 p-1 bg-surface-container-high rounded-lg gap-1">
+//                         <button
+//                           className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 bg-surface-container-lowest text-on-surface shadow-sm"
+//                           id="tab-signin"
+//                           onClick={() => window.switchAuthTab("signin")}
+//                           type="button"
+//                         >
+//                           <span className="material-symbols-outlined text-sm">
+//                             login
+//                           </span>
+//                           <span>Sign In</span>
+//                         </button>
+
+//                         <button
+//                           className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md font-label-md text-label-md transition-all duration-150 text-on-surface-variant hover:text-on-surface"
+//                           id="tab-signup"
+//                           onClick={() => window.switchAuthTab("signup")}
+//                           type="button"
+//                         >
+//                           <span className="material-symbols-outlined text-sm">
+//                             person_add
+//                           </span>
+//                           <span>Sign Up</span>
+//                         </button>
+//                       </div>
+//                     </div>
+
+//                     {/* Sign In Section */}
+//                     <div
+//                       className="px-space-xl pb-space-xl flex flex-col gap-space-md"
+//                       id="signin-section"
+//                     >
+//                       <form
+//                         className="flex flex-col gap-space-md"
+//                         noValidate
+//                         onSubmit={handleSignIn}
+//                       >
+//                         <div className="flex flex-col gap-1.5">
+//                           <div className="flex items-center justify-between">
+//                             <label
+//                               className="font-label-sm text-label-sm text-on-surface-variant"
+//                               htmlFor="signin-email"
+//                             >
+//                               Email
+//                             </label>
+//                             <span
+//                               className="hidden font-code-sm text-code-sm text-primary"
+//                               id="signin-email-status"
+//                             >
+//                               Valid format
+//                             </span>
+//                           </div>
+
+//                           <div className="relative flex items-center">
+//                             <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                               mail
+//                             </span>
+
+//                             <input
+//                               className="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-9 pr-3 py-2 rounded-lg placeholder-outline focus:bg-surface-container focus:text-on-surface outline-none transition-colors"
+//                               id="signin-email"
+//                               onInput={(event) =>
+//                                 window.validateSignInEmail(event.target.value)
+//                               }
+//                               placeholder="admin@acme.io"
+//                               type="email"
+//                             />
+//                           </div>
+
+//                           <p
+//                             className="hidden font-code-sm text-code-sm text-error"
+//                             id="signin-email-error"
+//                           >
+//                             Please enter a valid work email.
+//                           </p>
+//                         </div>
+
+//                         <div className="flex flex-col gap-1.5">
+//                           <div className="flex items-center justify-between">
+//                             <label
+//                               className="font-label-sm text-label-sm text-on-surface-variant"
+//                               htmlFor="signin-password"
+//                             >
+//                               Password
+//                             </label>
+//                             <a
+//                               className="font-label-sm text-label-sm text-primary hover:underline"
+//                               href="javascript:void(0)"
+//                               onClick={() => window.triggerForgotPasswordToast()}
+//                             >
+//                               Forgot password?
+
+//                               <div className="flex flex-col gap-1.5">
+//                                 <div className="flex items-center justify-between">
+//                                   <label
+//                                     className="font-label-sm text-label-sm text-on-surface-variant"
+//                                     htmlFor="signin-password"
+//                                   >
+//                                     Password
+//                                   </label>
+//                                   <a
+//                                     className="font-label-sm text-label-sm text-primary hover:underline"
+//                                     href="javascript:void(0)"
+//                                     onClick={() => window.triggerForgotPasswordToast()}
+//                                   >
+//                                     Forgot password?
+//                                   </a>
+//                                 </div>
+
+//                                 <div className="relative flex items-center">
+//                                   <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                                     key
+//                                   </span>
+
+//                                   <input
+//                                     className="w-full bg-surface-container-low text-on-surface font-code-md text-code-md pl-9 pr-10 py-2 rounded-lg placeholder-outline focus:bg-surface-container outline-none transition-colors"
+//                                     id="signin-password"
+//                                     placeholder="••••••••••••"
+//                                     type="password"
+//                                   />
+
+//                                   <button
+//                                     className="absolute right-2 p-1 text-outline hover:text-on-surface transition-colors flex items-center justify-center"
+//                                     onClick={(event) =>
+//                                       window.togglePasswordVisibility(
+//                                         "signin-password",
+//                                         event.currentTarget
+//                                       )
+//                                     }
+//                                     type="button"
+//                                   >
+//                                     <span className="material-symbols-outlined text-base">
+//                                       visibility
+//                                     </span>
+//                                   </button>
+//                                 </div>
+//                               </div>
+
+//                               <button
+//                                 className="mt-2 w-full py-2.5 px-4 bg-primary text-on-primary font-headline-sm text-headline-sm rounded-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm font-medium"
+//                                 id="btn-signin-submit"
+//                                 type="submit"
+//                               >
+//                                 <span>Sign In to Workspace</span>
+//                                 <span className="material-symbols-outlined text-base">
+//                                   arrow_forward
+//                                 </span>
+//                               </button>
+//                             </a>
+//                           </div>
+
+//                           {/* Sign Up Section */}
+//                           <div
+//                             className="hidden px-space-xl pb-space-xl flex flex-col gap-space-md"
+//                             id="signup-section"
+//                           >
+//                             <form
+//                               className="flex flex-col gap-space-sm"
+//                               noValidate
+//                               onSubmit={handleSignUp}
+//                             >
+//                               <div className="flex flex-col gap-1">
+//                                 <label
+//                                   className="font-label-sm text-label-sm text-on-surface-variant"
+//                                   htmlFor="signup-name"
+//                                 >
+//                                   Full Name
+//                                 </label>
+
+//                                 <div className="relative flex items-center">
+//                                   <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                                     badge
+//                                   </span>
+
+//                                   <input
+//                                     className="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-9 pr-3 py-1.5 rounded-lg placeholder-outline focus:bg-surface-container outline-none transition-colors"
+//                                     id="signup-name"
+//                                     placeholder="Devon Vance"
+//                                     required
+//                                     type="text"
+//                                   />
+//                                 </div>
+//                               </div>
+
+//                               <div className="flex flex-col gap-1">
+//                                 <label
+//                                   className="font-label-sm text-label-sm text-on-surface-variant"
+//                                   htmlFor="signup-email"
+//                                 >
+//                                   Email
+//                                 </label>
+
+//                                 <div className="relative flex items-center">
+//                                   <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                                     mail
+//                                   </span>
+
+//                                   <input
+//                                     className="w-full bg-surface-container-low text-on-surface font-body-md text-body-md pl-9 pr-3 py-1.5 rounded-lg placeholder-outline focus:bg-surface-container outline-none transition-colors"
+//                                     id="signup-email"
+//                                     onInput={(event) =>
+//                                       window.validateSignUpEmail(event.target.value)
+//                                     }
+//                                     placeholder="devon@acme-corp.io"
+//                                     required
+//                                     type="email"
+//                                   />
+//                                 </div>
+//                               </div>
+
+//                               <div className="flex flex-col gap-1">
+//                                 <div className="flex items-center justify-between">
+//                                   <label
+//                                     className="font-label-sm text-label-sm text-on-surface-variant"
+//                                     htmlFor="signup-password"
+//                                   >
+//                                     Password
+//                                   </label>
+//                                   <span
+//                                     className="font-code-sm text-code-sm text-outline"
+//                                     id="strength-label"
+//                                   >
+//                                     Min 8 chars
+//                                   </span>
+//                                 </div>
+
+//                                 <div className="relative flex items-center">
+//                                   <span className="absolute left-3 material-symbols-outlined text-outline text-base pointer-events-none">
+//                                     lock
+//                                   </span>
+
+//                                   <input
+//                                     className="w-full bg-surface-container-low text-on-surface font-code-md text-code-md pl-9 pr-10 py-1.5 rounded-lg placeholder-outline focus:bg-surface-container outline-none transition-colors"
+//                                     id="signup-password"
+//                                     onInput={(event) =>
+//                                       checkPasswordStrength(event.target.value)
+//                                     }
+//                                     placeholder="••••••••••••"
+//                                     type="password"
+//                                   />
+
+//                                   <button
+//                                     className="absolute right-2 p-1 text-outline hover:text-on-surface transition-colors flex items-center justify-center"
+//                                     onClick={(event) =>
+//                                       window.togglePasswordVisibility(
+//                                         "signup-password",
+//                                         event.currentTarget
+//                                       )
+//                                     }
+//                                     type="button"
+//                                   >
+//                                     <span className="material-symbols-outlined text-base">
+//                                       visibility
+//                                     </span>
+//                                   </button>
+//                                 </div>
+//                               </div>
+
+//                               <button
+//                                 className="mt-2 w-full py-2.5 px-4 bg-primary text-on-primary font-headline-sm text-headline-sm rounded-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm font-medium"
+//                                 id="btn-signup-submit"
+//                                 type="submit"
+//                               >
+//                                 <span>Create Account &amp; Cluster</span>
+//                                 <span className="material-symbols-outlined text-base">
+//                                   rocket_launch
+//                                 </span>
+//                               </button>
+//                             </form>
+//                           </div>
+//                           </div>
+//                         </form>
+//                         </div>
+//                         </>
+//               )}
+
+//                         {/* Alert */}
+//                         <div
+//                           className="hidden mx-space-xl mb-space-md p-2.5 rounded-lg bg-surface-container flex items-center gap-2 transition-all"
+//                           id="auth-alert"
+//                         >
+//                           <span
+//                             className="material-symbols-outlined text-base text-primary"
+//                             id="auth-alert-icon"
+//                           >
+//                             info
+//                           </span>
+
+//                           <span
+//                             className="font-code-sm text-code-sm text-on-surface flex-1"
+//                             id="auth-alert-msg"
+//                           >
+//                             Ready
+//                           </span>
+
+//                           <button
+//                             className="text-outline hover:text-on-surface"
+//                             onClick={() => window.dismissAlert()}
+//                             type="button"
+//                           >
+//                             <span className="material-symbols-outlined text-sm">
+//                               close
+//                             </span>
+//                           </button>
+//                         </div>
+
+//                         {/* Footer inside card */}
+//                         {/* Footer inside card */}
+//                         <div className="px-space-xl py-space-sm bg-surface-container-low flex items-center justify-between">
+//                           <div className="flex items-center gap-2">
+//                             <span className="material-symbols-outlined text-primary text-sm">
+//                               verified_user
+//                             </span>
+
+//                             <span className="font-code-sm text-code-sm text-on-surface-variant">
+//                               SOC 2 Type II Certified
+//                             </span>
+//                           </div>
+
+//                           <div className="flex items-center gap-3">
+//                             <a
+//                               className="font-code-sm text-code-sm text-outline hover:text-on-surface transition-colors"
+//                               href="javascript:void(0)"
+//                             >
+//                               API Docs
+//                             </a>
+
+//                             <span className="text-outline/40">•</span>
+
+//                             <a
+//                               className="font-code-sm text-code-sm text-outline hover:text-on-surface transition-colors"
+//                               href="javascript:void(0)"
+//                             >
+//                               CLI Ingest
+//                             </a>
+//                           </div>
+//                         </div>
+//                     </div>
+
+//                     {/* Bottom Status */}
+//                     <div className="mt-space-lg w-full flex flex-wrap items-center justify-between text-on-surface-variant px-space-xs gap-space-sm">
+//                       <div className="flex items-center gap-2">
+//                         <span className="inline-block w-2 h-2 rounded-full bg-primary-container"></span>
+
+//                         <span className="font-body-sm text-body-sm text-on-surface-variant">
+//                           All Systems Operational
+//                         </span>
+//                       </div>
+
+//                       <div className="flex items-center gap-4">
+//                         <a
+//                           className="font-body-sm text-body-sm text-outline hover:text-on-surface transition-colors flex items-center gap-1"
+//                           href="javascript:void(0)"
+//                         >
+//                           <span className="material-symbols-outlined text-sm">
+//                             hub
+//                           </span>
+
+//                           <span>Message Broker</span>
+//                         </a>
+
+//                         <a
+//                           className="font-body-sm text-body-sm text-outline hover:text-on-surface transition-colors flex items-center gap-1"
+//                           href="javascript:void(0)"
+//                         >
+//                           <span className="material-symbols-outlined text-sm">
+//                             terminal
+//                           </span>
+
+//                           <span>hookdeck login</span>
+//                         </a>
+//                       </div>
+//                     </div>
+//                   </div>
+//               </div>
+//             </main>
+//           </div>
+//           );
+// }

@@ -5,6 +5,8 @@ const createLimiter = ({ limit, windowMs}) => {
         const now = Date.now();
         const entry = requests.get(key);
 
+        console.log(`[Limiter Debug] Time: ${now}, Key: ${key}`);
+
         if(!entry || now >= entry.resetTime){
             requests.set(key, {
                 count : 1,
@@ -19,6 +21,8 @@ const createLimiter = ({ limit, windowMs}) => {
 
             return { allowed : false, retryAfterSeconds };
         }
+
+        console.log(`[Limiter Debug] Current count: ${entry.count}`);
 
         entry.count++;
 

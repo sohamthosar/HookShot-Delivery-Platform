@@ -12,8 +12,13 @@
 
 
 
-import { useEffect, useState } from 'react';
-import { getDeliveries } from '../api/deliveries';
+import { useEffect, useState, useCallback } from 'react';
+import { io } from 'socket.io-client';
+import {
+  getDeliveries,
+  getDeliveryById,
+  redeliverDelivery,
+} from '../api/deliveries';
 import { useAuth } from '../context/AuthContext';
 import Sidebar from '../screens/Sidebar';
 
@@ -23,85 +28,117 @@ function formatDate(date) {
   return new Date(date).toLocaleString();
 }
 
+function getStatusBadge(status) {
+  switch (status) {
+    case 'succeeded':
+      return 'bg-green-100 text-green-700';
+    case 'dead':
+      return 'bg-red-100 text-red-700';
+    case 'retrying':
+      return 'bg-orange-100 text-orange-700';
+    default:
+      return 'bg-yellow-100 text-yellow-700';
+  }
+}
+
 export default function Deliveries() {
   const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const { isAuthLoading } = useAuth();
+  const { accessToken, isAuthLoading } = useAuth();
+
+
   const [selectedDelivery, setSelectedDelivery] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [redeliveringId, setRedeliveringId] = useState(null);
+  const [actionMessage, setActionMessage] = useState('');
+  const [isLiveConnected, setIsLiveConnected] = useState(false);
 
-  // useEffect(() => {
-  //   let cancelled = false;
-
-  //   async function loadDeliveries() {
-  //     try {
-  //       setLoading(true);
-  //       setError('');
-
-  //       const data = await getDeliveries();
-
-  //       if (!cancelled) {
-  //         setDeliveries(Array.isArray(data) ? data : []);
-  //       }
-  //     } catch (err) {
-  //       if (!cancelled) {
-  //         setError(
-  //           err.response?.data?.message ||
-  //           'Could not load deliveries.'
-  //         );
-  //       }
-  //     } finally {
-  //       if (!cancelled) setLoading(false);
-  //     }
-  //   }
-
-  //   loadDeliveries();
-
-  //   return () => {
-  //     cancelled = true;
-  //   };
-  // }, []);
+  // Load deliveries from authenticated API (source of truth)
+  const loadDeliveries = useCallback(async (showSpinner = true) => {
+    try {
+      if (showSpinner) setLoading(true);
+      setError('');
+      const data = await getDeliveries();
+      setDeliveries(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          'Could not load deliveries.'
+      );
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (isAuthLoading) return;
+    loadDeliveries(true);
+  }, [isAuthLoading, loadDeliveries]);
 
-    let cancelled = false;
+  // Step 6 & 7: Subscribe to live updates via Socket.io
+  useEffect(() => {
+    if (!accessToken) return;
 
-    async function loadDeliveries() {
-      try {
-        setLoading(true);
-        setError('');
+    const socket = io('http://localhost:3000', {
+      auth: { token: accessToken },
+    });
 
-        const data = await getDeliveries();
+    socket.on('connect', () => setIsLiveConnected(true));
+    socket.on('disconnect', () => setIsLiveConnected(false));
+    socket.on('connect_error', (err) => {
+      console.error('[Socket.io] Connection error:', err.message);
+      setIsLiveConnected(false);
+    });
 
-        console.log("Deliveries API response:", data);
-        console.log("Is array:", Array.isArray(data));
-        console.log("Number of deliveries:", data?.length);
-
-        if (!cancelled) {
-          setDeliveries(Array.isArray(data) ? data : []);
+    socket.on('delivery:update', (update) => {
+      setDeliveries((prev) => {
+        const exists = prev.some((d) => d._id === update.deliveryId);
+        if (!exists) {
+          loadDeliveries(false);
+          return prev;
         }
-      } catch (err) {
-        console.error('Deliveries fetch failed:', err.response?.data || err);
+        return prev.map((d) =>
+          d._id === update.deliveryId
+            ? {
+                ...d,
+                status: update.status,
+                attemptCount: update.attemptCount,
+                deliveredAt: update.deliveredAt,
+              }
+            : d
+        );
+      });
 
-        if (!cancelled) {
-          setError(
-            err.response?.data?.message ||
-            err.message ||
-            'Could not load deliveries.'
-          );
+      setSelectedDelivery((current) => {
+        if (current && current._id === update.deliveryId) {
+          getDeliveryById(update.deliveryId)
+            .then((fresh) => setSelectedDelivery(fresh))
+            .catch(() => {});
         }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    loadDeliveries();
+        return current;
+      });
+    });
 
     return () => {
-      cancelled = true;
+      socket.disconnect();
     };
-  }, [isAuthLoading]);
+  }, [accessToken, loadDeliveries]);
+
+  // Open modal and fetch full attempt history
+  const handleSelectDelivery = async (delivery) => {
+    setSelectedDelivery(delivery);
+    setDetailsLoading(true);
+    try {
+      const fullDetails = await getDeliveryById(delivery._id);
+      setSelectedDelivery(fullDetails);
+    } catch (err) {
+      console.error('Failed to load delivery attempts:', err);
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
 
   if (loading) {
     return <div className="p-6">Loading deliveries...</div>;
@@ -111,22 +148,50 @@ export default function Deliveries() {
     return <div className="p-6 text-red-500">{error}</div>;
   }
 
-  return (
+    return (
     <div className="min-h-screen bg-surface text-on-surface">
       <Sidebar />
 
       <div className="min-h-screen pl-64">
-
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
           <div className="p-6">
-            <div className="mb-6">
-              <h1 className="text-2xl font-bold">Deliveries</h1>
-              <p className="text-gray-500">
-                Track webhook delivery attempts and their results.
-              </p>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold">Deliveries</h1>
+                <p className="text-gray-500">
+                  Track recent events, delivery status, attempt history, and
+                  manual redeliveries.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${
+                    isLiveConnected
+                      ? 'bg-green-100 text-green-700'
+                      : 'bg-red-100 text-red-600'
+                  }`}
+                >
+                  {isLiveConnected ? '● Live updates active' : '○ Offline'}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => loadDeliveries(true)}
+                  className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-gray-50 hover:text-gray-600"
+                >
+                  Reload from API
+                </button>
+              </div>
             </div>
 
-            <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {actionMessage && (
+              <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+                {actionMessage}
+              </div>
+            )}
+
+            <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div className="rounded-xl border p-4">
                 <p className="text-sm text-gray-500">Total deliveries</p>
                 <h2 className="mt-2 text-2xl font-bold">
@@ -135,16 +200,27 @@ export default function Deliveries() {
               </div>
 
               <div className="rounded-xl border p-4">
-                <p className="text-sm text-gray-500">Successful</p>
+                <p className="text-sm text-gray-500">Succeeded</p>
                 <h2 className="mt-2 text-2xl font-bold text-green-600">
-                  {deliveries.filter(d => d.status === 'success').length}
+                  {deliveries.filter((d) => d.status === 'succeeded').length}
                 </h2>
               </div>
 
               <div className="rounded-xl border p-4">
-                <p className="text-sm text-gray-500">Failed</p>
+                <p className="text-sm text-gray-500">Pending / Retrying</p>
+                <h2 className="mt-2 text-2xl font-bold text-yellow-600">
+                  {
+                    deliveries.filter(
+                      (d) => d.status === 'pending' || d.status === 'retrying'
+                    ).length
+                  }
+                </h2>
+              </div>
+
+              <div className="rounded-xl border p-4">
+                <p className="text-sm text-gray-500">Dead</p>
                 <h2 className="mt-2 text-2xl font-bold text-red-500">
-                  {deliveries.filter(d => d.status === 'failed').length}
+                  {deliveries.filter((d) => d.status === 'dead').length}
                 </h2>
               </div>
             </div>
@@ -153,62 +229,75 @@ export default function Deliveries() {
               <div className="rounded-xl border p-10 text-center">
                 <h2 className="font-semibold">No deliveries yet</h2>
                 <p className="mt-2 text-sm text-gray-500">
-                  Create an event with an active endpoint to see deliveries here.
+                  Create an event with an active endpoint to see deliveries
+                  here.
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto rounded-xl border">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-gray-50 text-gray-600">
+                  <thead className="bg-gray-100 text-gray-600">
                     <tr>
                       <th className="p-4">Event</th>
+                      <th className="p-4">Endpoint</th>
                       <th className="p-4">Status</th>
-                      <th className="p-4">HTTP status</th>
-                      <th className="p-4">Response time</th>
-                      <th className="p-4">Attempt</th>
+                      <th className="p-4">Attempts</th>
+                      <th className="p-4">Generation</th>
                       <th className="p-4">Created</th>
+                      <th className="p-4">Actions</th>
                     </tr>
                   </thead>
 
                   <tbody>
-                    {deliveries.map(delivery => (
-                      <tr key={delivery._id} 
-                      onClick={() => setSelectedDelivery(delivery)}
-                      className="border-t cursor-pointer hover:bg-surface-container transition-colors"
+                    {deliveries.map((delivery) => (
+                      <tr
+                        key={delivery._id}
+                        onClick={() => handleSelectDelivery(delivery)}
+                        className="cursor-pointer border-t transition-colors hover:bg-gray-50 hover:text-gray-600"
                       >
                         <td className="p-4 font-medium">
-                          {delivery.event || 'Unknown event'}
+                          {delivery.eventId?.type || 'Unknown event'}
+                        </td>
+
+                        <td className="max-w-xs truncate p-4 text-gray-600">
+                          {delivery.endpointId?.url || '—'}
                         </td>
 
                         <td className="p-4">
                           <span
-                            className={`rounded-full px-2 py-1 text-xs font-semibold ${delivery.status === 'success'
-                                ? 'bg-green-100 text-green-700'
-                                : delivery.status === 'failed'
-                                  ? 'bg-red-100 text-red-700'
-                                  : 'bg-yellow-100 text-yellow-700'
-                              }`}
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${getStatusBadge(
+                              delivery.status
+                            )}`}
                           >
                             {delivery.status}
                           </span>
                         </td>
 
-                        <td className="p-4">
-                          {delivery.httpStatus ?? '—'}
-                        </td>
+                        <td className="p-4">{delivery.attemptCount ?? 0}</td>
 
-                        <td className="p-4">
-                          {delivery.responseTimeMs != null
-                            ? `${delivery.responseTimeMs} ms`
-                            : '—'}
-                        </td>
-
-                        <td className="p-4">
-                          {delivery.attempt ?? 1}
-                        </td>
+                        <td className="p-4">#{delivery.sequence ?? 1}</td>
 
                         <td className="p-4">
                           {formatDate(delivery.createdAt)}
+                        </td>
+
+                        <td className="p-4">
+                          {delivery.status === 'dead' ? (
+                            <button
+                              type="button"
+                              disabled={redeliveringId === delivery._id}
+                              onClick={(e) => handleRedeliver(e, delivery._id)}
+                              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                              {redeliveringId === delivery._id
+                                ? 'Queueing...'
+                                : 'Redeliver'}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-blue-600 underline">
+                              View history
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -217,100 +306,157 @@ export default function Deliveries() {
               </div>
             )}
 
-            {/* Delivery Details Modal */}
             {selectedDelivery && (
               <div
                 className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
                 onClick={() => setSelectedDelivery(null)}
               >
                 <div
-                  className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-outline-variant/20 bg-surface p-6 text-on-surface shadow-2xl"
+                  className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border bg-white p-6 shadow-2xl"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="mb-6 flex items-start justify-between gap-4">
                     <div>
-                      <h2 className="text-xl font-bold">
-                        Delivery Details
+                      <h2 className="text-xl font-bold text-gray-600">
+                        Delivery & Attempt History
                       </h2>
-                      <p className="mt-1 text-sm text-on-surface-variant">
-                        {selectedDelivery.event || 'Unknown event'}
+                      <p className="mt-1 text-sm text-gray-600">
+                        Event: {selectedDelivery.eventId?.type || 'Unknown'} •
+                        Endpoint: {selectedDelivery.endpointId?.url || '—'}
                       </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => setSelectedDelivery(null)}
-                      className="rounded-lg p-2 hover:bg-surface-container-high"
+                      className="rounded-lg p-2 hover:bg-gray-100"
                     >
                       ✕
                     </button>
                   </div>
 
                   <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="rounded-xl border border-outline-variant/20 p-4">
-                      <p className="text-sm text-on-surface-variant">Status</p>
-                      <p className="mt-2 font-semibold">
-                        {selectedDelivery.status || 'Unknown'}
+                    <div className="rounded-xl border p-4">
+                      <p className="text-sm text-gray-500">Status</p>
+                      {selectedDelivery.status === 'succeeded' && 
+                        <p className="mt-2 font-semibold text-green-600">
+                          {selectedDelivery.status}
+                        </p>
+                      }
+
+                      {selectedDelivery.status === 'dead' && 
+                        <p className="mt-2 font-semibold text-red-600">
+                          {selectedDelivery.status}
+                        </p>
+                      }
+                    </div>
+
+                    <div className="rounded-xl border p-4">
+                      <p className="text-sm text-gray-500">Total Attempts</p>
+                      <p className="mt-2 font-semibold text-gray-600">
+                        {selectedDelivery.attemptCount ?? 0}
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-outline-variant/20 p-4">
-                      <p className="text-sm text-on-surface-variant">HTTP Status</p>
-                      <p className="mt-2 font-semibold">
-                        {selectedDelivery.httpStatus ?? '—'}
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-outline-variant/20 p-4">
-                      <p className="text-sm text-on-surface-variant">Response Time</p>
-                      <p className="mt-2 font-semibold">
-                        {selectedDelivery.responseTimeMs != null
-                          ? `${selectedDelivery.responseTimeMs} ms`
-                          : '—'}
+                    <div className="rounded-xl border p-4">
+                      <p className="text-sm text-gray-500">Generation</p>
+                      <p className="mt-2 font-semibold text-gray-600">
+                        #{selectedDelivery.sequence ?? 1}
                       </p>
                     </div>
                   </div>
 
-                  <div className="space-y-5">
+                  {selectedDelivery.status === 'dead' && (
+                    <div className="mb-6 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4">
+                      <div>
+                        <p className="font-semibold text-red-700">
+                          This delivery is marked dead
+                        </p>
+                        <p className="text-xs text-red-600">
+                          Trigger a new delivery generation while preserving
+                          this attempt history.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={redeliveringId === selectedDelivery._id}
+                        onClick={(e) =>
+                          handleRedeliver(e, selectedDelivery._id)
+                        }
+                        className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {redeliveringId === selectedDelivery._id
+                          ? 'Queueing...'
+                          : 'Redeliver Now'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="mb-6">
+                    <h3 className="mb-3 font-semibold text-gray-600">Attempt History</h3>
+                    {detailsLoading ? (
+                      <p className="text-sm text-gray-500">
+                        Loading attempts...
+                      </p>
+                    ) : !selectedDelivery.attempts ||
+                      selectedDelivery.attempts.length === 0 ? (
+                      <p className="text-sm text-gray-500">
+                        No HTTP attempts recorded yet.
+                      </p>
+                    ) : (
+                      <div className="overflow-hidden rounded-xl border text-sm">
+                        <div className="grid grid-cols-5 bg-gray-50 p-3 font-medium text-gray-600">
+                          <div>Attempt #</div>
+                          <div>Status Code</div>
+                          <div>Duration</div>
+                          <div>Timestamp</div>
+                          <div>Error</div>
+                        </div>
+
+                        {selectedDelivery.attempts.map((att) => (
+                          <div
+                            key={att._id || att.attemptNumber}
+                            className="grid grid-cols-5 border-t p-3 text-gray-600"
+                          >
+                            <div className="font-medium text-gray-600">
+                              #{att.attemptNumber}
+                            </div>
+                            <div>
+                              {att.statusCode ?? 'Network / Timeout'}
+                            </div>
+                            <div>{att.durationMs} ms</div>
+                            <div className="text-xs text-gray-500">
+                              {formatDate(att.timestamp)}
+                            </div>
+                            <div className="truncate text-xs text-red-500">
+                              {att.error || '—'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-4">
                     <div>
-                      <h3 className="mb-2 font-semibold">Request Payload</h3>
-                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-surface-container p-4 text-sm">
+                      <h3 className="mb-2 font-semibold text-gray-600">Event Payload</h3>
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
                         {JSON.stringify(
-                          selectedDelivery.requestPayload ?? {},
+                          selectedDelivery.eventId?.data ?? {},
                           null,
                           2
                         )}
                       </pre>
                     </div>
 
-                    <div>
-                      <h3 className="mb-2 font-semibold">Response Body</h3>
-                      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-surface-container p-4 text-sm">
-                        {typeof selectedDelivery.responseBody === 'string'
-                          ? selectedDelivery.responseBody
-                          : JSON.stringify(
-                              selectedDelivery.responseBody ?? 'No response body',
-                              null,
-                              2
-                            )}
-                      </pre>
-                    </div>
-
-                    {selectedDelivery.errorMessage && (
-                      <div>
-                        <h3 className="mb-2 font-semibold text-red-500">
-                          Error Details
-                        </h3>
-                        <pre className="whitespace-pre-wrap break-words rounded-xl bg-red-500/10 p-4 text-sm text-red-500">
-                          {selectedDelivery.errorMessage}
-                        </pre>
-                      </div>
-                    )}
-
-                    <div className="space-y-1 text-sm text-on-surface-variant">
-                      <p>Attempt: {selectedDelivery.attempt ?? 1}</p>
-                      <p>Created: {formatDate(selectedDelivery.createdAt)}</p>
+                    <div className="space-y-1 text-xs text-gray-500">
                       <p>Delivery ID: {selectedDelivery._id}</p>
+                      <p>Created: {formatDate(selectedDelivery.createdAt)}</p>
+                      {selectedDelivery.deliveredAt && (
+                        <p>
+                          Delivered At: {formatDate(selectedDelivery.deliveredAt)}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

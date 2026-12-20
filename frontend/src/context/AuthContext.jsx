@@ -73,7 +73,7 @@ export const AuthProvider = ({ children }) => {
   // Obtain a fresh access token using the refresh cookie.
   const refreshAccessToken = useCallback(async () => {
     const response = await api.post("/auth/refresh");
-    const { newAccessToken : newAccessToken, user : refreshedUser } = response.data;
+    const { accessToken : newAccessToken, user : refreshedUser } = response.data;
 
     if (!newAccessToken) {
       throw new Error("Refresh response did not contain an access token");
